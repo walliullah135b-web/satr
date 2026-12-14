@@ -1,0 +1,62 @@
+# Installed packages and build output. Recreated by npm install and npm run build.
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Secrets and settings for one computer
+.env
+.env.*
+!.env.example
+*.local
+.npmrc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+
+# Local databases
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+
+# Logs
+logs/
+*.log
+
+# Videos people are working on, and finished exports
+*.mp4
+*.mov
+*.m4v
+*.mkv
+*.webm
+*.avi
+
+# Backups and scratch files
+*.bak
+*.tmp
+tmp/
+
+# Python, for tools/build_models.py
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors, tools and operating systems
+.idea/
+.vscode/
+.claude/
+.DS_Store
+Thumbs.db
+*.swp
