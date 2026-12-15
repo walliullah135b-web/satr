@@ -279,3 +279,40 @@ export function readRun(r: MaskRun, frame: number) {
   if (i < 0 || i >= r.offsets.length - 1 || r.offsets[i] === r.offsets[i + 1]) return null;
   return unpack(r.bytes.subarray(r.offsets[i], r.offsets[i + 1]));
 }
+
+/**
+ * Spread a run worked out on every `stride`th frame over all of them. Frames between two outlines get the halfway
+ * shape at the halfway place. The ends reach out to the frames nobody checked, so a cover is never late.
+ */
+export function spread(r: MaskRun, stride: number, total: number): MaskRun {
+  if (stride === 1) return r;
+  const n = r.offsets.length - 1;
+  const from = Math.max(0, r.first * stride - stride + 1);
+  const to = Math.min(total - 1, (r.first + n - 1) * stride + stride - 1);
+  const out = new RunWriter(from);
+  type Found = ReturnType<typeof readRun>;
+  let at = -1;
+  let a: Found = null;
+  let b: Found = null;
+  for (let f = from; f <= to; f++) {
+    const i = Math.floor(f / stride);
+    const t = f / stride - i;
+    if (i !== at) { a = i === at + 1 && at >= 0 ? b : readRun(r, i); b = readRun(r, i + 1); at = i; }
+    if (!t || !b) out.push(a && pack(a.patch, a.head));
+    else if (!a) out.push(pack(b.patch, b.head));
+    else {
+      const p = a.patch;
+      const q = b.patch;
+      const dx = q.x + q.w / 2 - p.x - p.w / 2;
+      const dy = q.y + q.h / 2 - p.y - p.h / 2;
+      const shape = blend(
+        { ...p, x: p.x + Math.round(dx * t), y: p.y + Math.round(dy * t) },
+        { ...q, x: q.x - Math.round(dx * (1 - t)), y: q.y - Math.round(dy * (1 - t)) }, t) ?? p;
+      const g = a.head;
+      const h = b.head;
+      const mix = (u: number, v: number) => u + (v - u) * t;
+      out.push(pack(shape, g && h ? { x: mix(g.x, h.x), y: mix(g.y, h.y), w: mix(g.w, h.w), h: mix(g.h, h.h) } : g ?? h));
+    }
+  }
+  return out.finish();
+}

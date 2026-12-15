@@ -15,7 +15,10 @@ export interface PaintJob {
 type Source = VideoFrame | HTMLVideoElement | OffscreenCanvas | HTMLCanvasElement;
 type Target = { tex: WebGLTexture[]; fb: WebGLFramebuffer; w: number; h: number };
 
+/** Long side of the picture outlines are refined on. A slow preview may use less; an export never does. */
 const WORK = 640;
+/** Small targets are not worth limiting to one part. */
+const SMALL = 40000;
 
 const HEAD = `#version 300 es
 precision highp float; precision highp sampler2D;
@@ -102,11 +105,18 @@ export class Painter {
   private src: WebGLTexture;
   private maskTex: WebGLTexture;
   private shapeTex: WebGLTexture;
+  /** The part of the picture being drawn, as fractions: left, top, right, bottom. Null means all of it. */
+  private part: [number, number, number, number] | null = null;
+  private readonly float: number;
+  work = WORK;
 
   constructor(readonly canvas: OffscreenCanvas | HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error('This browser has graphics acceleration turned off, which Satr needs to draw covers.');
-    if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This graphics card is too old to draw precise covers.');
+    // Full precision where there is any. Many cheap phones only have half, which is enough for a clean outline.
+    if (gl.getExtension('EXT_color_buffer_float')) this.float = gl.RGBA32F;
+    else if (gl.getExtension('EXT_color_buffer_half_float')) this.float = gl.RGBA16F;
+    else throw new Error('This graphics card is too old to draw precise covers.');
     this.gl = gl;
     gl.bindVertexArray(gl.createVertexArray());
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -166,6 +176,16 @@ export class Painter {
     gl.bindFramebuffer(gl.FRAMEBUFFER, to?.fb ?? null);
     gl.viewport(0, 0, to?.w ?? this.canvas.width, to?.h ?? this.canvas.height);
     gl.uniform1f(at('flip'), to ? 1 : -1);
+    const part = to && to.w * to.h > SMALL ? this.part : null;
+    if (part) {
+      // Nothing is covered outside this part, so empty is already the right answer there.
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const x = Math.floor(part[0] * to!.w);
+      const y = Math.floor(part[1] * to!.h);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(x, y, Math.ceil(part[2] * to!.w) - x, Math.ceil(part[3] * to!.h) - y);
+    }
     Object.entries(tex).forEach(([n, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(at(n), i); });
     for (const [n, v] of Object.entries(num)) {
       if (typeof v === 'boolean' || (ints.includes(n) && typeof v === 'number')) gl.uniform1i(at(n), Number(v));
@@ -175,6 +195,7 @@ export class Painter {
       else gl.uniform2fv(at(n), v);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (part) gl.disable(gl.SCISSOR_TEST);
   }
 
   /** Paint one frame onto the canvas. Pixels outside every cover are copied straight through. */
@@ -196,6 +217,7 @@ export class Painter {
       return;
     }
 
+    this.part = people && !drawn ? this.reach(job, W, H) : null;
     let mask = this.src;
     if (!all) mask = this.outline(job, W, H, people, drawn);
 
@@ -233,6 +255,28 @@ export class Painter {
     return t.tex[0];
   }
 
+  /** Where covers can appear: the box round everyone covered, plus room for every filter that spreads from it. */
+  private reach({ mask, grid, look }: PaintJob, W: number, H: number): [number, number, number, number] {
+    const { w, h } = grid!;
+    let [x0, y0, x1, y1] = [w, h, 0, 0];
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i += 2) {
+        if (!mask![i]) continue;
+        if (x < x0) x0 = x;
+        if (x >= x1) x1 = x + 1;
+        if (y < y0) y0 = y;
+        y1 = y + 1;
+      }
+    }
+    const long = Math.max(W, H);
+    const px = (4 * this.radius(grid!) + 4) * Math.max(1, long / this.work) + (Math.abs(look.grow) * 14 + look.feather * 11 + 4) * (long / 1920);
+    const mx = px / W + 3 / w;
+    const my = px / H + 3 / h;
+    return [Math.max(0, x0 / w - mx), Math.max(0, y0 / h - my), Math.min(1, x1 / w + mx), Math.min(1, y1 / h + my)];
+  }
+
+  private radius(grid: Grid) { return Math.max(2, Math.round((Math.max(grid.w, grid.h) > 200 ? 5 : 7) * (this.work / WORK))); }
+
   private outline(job: PaintJob, W: number, H: number, people: boolean, drawn: boolean) {
     const gl = this.gl;
     const long = Math.max(W, H);
@@ -243,9 +287,9 @@ export class Painter {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.maskTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, job.mask);
-      const z = Math.min(1, WORK / long);
+      const z = Math.min(1, this.work / long);
       const [ww, wh] = [W * z, H * z];
-      const F = [gl.RGBA32F, gl.RGBA32F, gl.RGBA32F, gl.RGBA32F];
+      const F = [this.float, this.float, this.float, this.float];
       const a = this.target('gather', ww, wh, F);
       const b = this.target('gather2', ww, wh, F);
       const names = (t: Target) => Object.fromEntries(t.tex.map((x, i) => [`t${i}`, x]));
@@ -256,12 +300,12 @@ export class Painter {
         this.draw(COPY, half, { t0: this.src });
         pic = half.tex[0];
       }
-      const rad = job.grid!.w > 200 || job.grid!.h > 200 ? 5 : 7;
+      const rad = this.radius(job.grid!);
       this.draw(GATHER, a, { src: pic, mask: this.maskTex }, { cell: [1 / w, 1 / h] });
       this.draw(BOX4, b, names(a), { dir: [1, 0], rad }, ['dir', 'rad']);
       this.draw(BOX4, a, names(b), { dir: [0, 1], rad }, ['dir', 'rad']);
-      const s = this.target('solve', ww, wh, [gl.RGBA32F, gl.RGBA16F]);
-      const s2 = this.target('solve2', ww, wh, [gl.RGBA32F, gl.RGBA16F]);
+      const s = this.target('solve', ww, wh, [this.float, gl.RGBA16F]);
+      const s2 = this.target('solve2', ww, wh, [this.float, gl.RGBA16F]);
       const l = this.target('line', ww, wh, [gl.RGBA16F, gl.RGBA16F]);
       this.draw(SOLVE, s, names(a), { eps: 0.0004 });
       this.draw(BOX2, s2, names(s), { dir: [1, 0], rad }, ['dir', 'rad']);

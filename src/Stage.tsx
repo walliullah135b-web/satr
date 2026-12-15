@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { boxOf, Composer, drawShapes, findPatch, frameAt, shapeAt } from './engine/compose';
 import { Painter, type View } from './engine/paint';
+import { Smooth } from './engine/smooth';
 import type { ScanResult } from './engine/scan.worker';
 import type { Box, Clip, Edits, Person, Shape, ShapeKind } from './types';
 
@@ -38,6 +39,8 @@ export function Stage(p: Props) {
   const [draft, setDraft] = useState<{ box: Box; trail: [number, number][] } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
 
+  const smooth = useRef<Smooth>(null);
+  smooth.current ??= new Smooth();
   const k = Math.min(1, 1280 / Math.max(clip.width, clip.height));
   const W = Math.round(clip.width * k);
   const H = Math.round(clip.height * k);
@@ -49,7 +52,16 @@ export function Stage(p: Props) {
     const v = video.current;
     if (!v || !canvas.current || v.readyState < 2) return;
     try {
+      // Never draw more pixels than the screen shows, and while playing, no more than this device keeps up with.
+      const { long, work } = smooth.current!.size(v.paused);
+      const shown = canvas.current.parentElement!;
+      const most = Math.max(480, Math.max(shown.clientWidth, shown.clientHeight) * Math.min(2, window.devicePixelRatio || 1));
+      const z = Math.min(1, long / Math.max(W, H), most / Math.max(W, H));
+      const w = Math.round(W * z);
+      const h = Math.round(H * z);
+      if (canvas.current.width !== w || canvas.current.height !== h) { canvas.current.width = w; canvas.current.height = h; }
       painter.current ??= new Painter(canvas.current);
+      painter.current.work = work;
       const any = composer?.compose(frameAt(composer.scan.times, t), t, people, edits);
       const drawn = composer && drawShapes(shapes, t, edits, people, scan);
       painter.current.paint(v, {
@@ -60,29 +72,40 @@ export function Stage(p: Props) {
         view: composer ? view : 'veil',
       });
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
-  }, [video, composer, people, edits, scan, shapes, view, onError]);
+  }, [video, composer, people, edits, scan, shapes, view, onError, W, H]);
+
+  // The rest of the page follows at a calmer rate than the picture, unless something drawn over it has to keep up.
+  const pace = useRef(0);
+  pace.current = hover || p.selected || edits.shapes.length ? 30 : 100;
 
   useEffect(() => {
     const v = video.current;
     if (!v) return;
     let id = 0;
+    let told = 0;
     // mediaTime is the exact time of the frame being shown, so covers never lag behind the picture.
-    const onFrame = (_: number, meta: VideoFrameCallbackMetadata) => {
+    const onFrame = (now: number, meta: VideoFrameCallbackMetadata) => {
+      if (!v.paused && composer) smooth.current!.saw(now, frameAt(composer.scan.times, meta.mediaTime), v.playbackRate);
       draw(meta.mediaTime);
-      onTime(v.paused ? v.currentTime : meta.mediaTime);
+      if (v.paused || now - told >= pace.current) { told = now; onTime(v.paused ? v.currentTime : meta.mediaTime); }
       id = v.requestVideoFrameCallback(onFrame);
     };
     id = v.requestVideoFrameCallback(onFrame);
+    const start = () => smooth.current!.restart();
     const still = () => { draw(v.currentTime); onTime(v.currentTime); };
     v.addEventListener('seeked', still);
     v.addEventListener('loadeddata', still);
+    v.addEventListener('pause', still);
+    v.addEventListener('play', start);
     draw(v.currentTime);
     return () => {
       v.cancelVideoFrameCallback(id);
       v.removeEventListener('seeked', still);
       v.removeEventListener('loadeddata', still);
+      v.removeEventListener('pause', still);
+      v.removeEventListener('play', start);
     };
-  }, [draw, video, onTime]);
+  }, [draw, video, onTime, composer]);
 
   const at = (e: { clientX: number; clientY: number }) => {
     const r = canvas.current!.getBoundingClientRect();
@@ -166,7 +189,7 @@ export function Stage(p: Props) {
         onPointerLeave={() => setHover(null)}
         onDoubleClick={(e) => { const { x, y } = at(e); const id = !p.tool && personAt(x, y); if (id) p.onToggle(id); }}
       >
-        <canvas ref={canvas} width={W} height={H} aria-label="Preview of the covered video" role="img" />
+        <canvas ref={canvas} aria-label="Preview of the covered video" role="img" />
         {lit.map((q) => {
           const b = boxOf(q, frame, scan!.grid);
           return b && <div key={q.id} className={`tag${q.id === p.selected ? ' on' : ''}`} style={css(b)}><span>{q.name}</span></div>;

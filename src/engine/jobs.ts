@@ -1,7 +1,7 @@
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import type { Clip } from '../types';
 import type { ExportMessage, ExportRequest } from './export.worker';
-import type { ScanMessage, ScanRequest, ScanResult } from './scan.worker';
+import type { ScanHelpers, ScanMessage, ScanRequest, ScanResult } from './scan.worker';
 
 export async function readClip(file: File): Promise<Clip> {
   if (!('VideoDecoder' in window)) {
@@ -24,16 +24,36 @@ export async function readClip(file: File): Promise<Clip> {
   }
 }
 
-/** One worker stays alive between scans so the network only loads once. */
-let scanner: Worker | null = null;
+/** These workers stay alive between scans so the network only loads once. */
+let crew: { scanner: Worker; stop(): void } | null = null;
+
+/**
+ * The scanner and its helpers. They are all started from here and then talk to each other directly,
+ * because some browsers do not let a worker start another one.
+ */
+function hire() {
+  const scanner = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
+  const all = [scanner];
+  const line = (helper: Worker) => {
+    const { port1, port2 } = new MessageChannel();
+    all.push(helper);
+    helper.postMessage(null, [port1]);
+    return port2;
+  };
+  const faces = line(new Worker(new URL('./face.worker.ts', import.meta.url), { type: 'module' }));
+  const n = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 3));
+  const movers = Array.from({ length: n }, () => line(new Worker(new URL('./flow.worker.ts', import.meta.url), { type: 'module' })));
+  scanner.postMessage({ faces, movers } satisfies ScanHelpers, [faces, ...movers]);
+  return { scanner, stop: () => all.forEach((w) => w.terminate()) };
+}
 
 const stopped = () => new DOMException('Stopped', 'AbortError');
 
 export function scan(req: ScanRequest, signal: AbortSignal, onUpdate: (m: ScanMessage) => void): Promise<ScanResult> {
   return new Promise((resolve, reject) => {
-    scanner ??= new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
-    const w = scanner;
-    const drop = () => { w.terminate(); if (scanner === w) scanner = null; };
+    const mine = (crew ??= hire());
+    const w = mine.scanner;
+    const drop = () => { mine.stop(); if (crew === mine) crew = null; };
     signal.addEventListener('abort', () => { drop(); reject(stopped()); }, { once: true });
     w.onmessage = ({ data }: MessageEvent<ScanMessage>) => {
       if (data.type === 'done') { console.debug('Satr scan', data.stats); resolve(data.result); }

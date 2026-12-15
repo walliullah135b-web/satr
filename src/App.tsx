@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { boxOf, frameAt, isCovered, shapeAt } from './engine/compose';
 import { exportClip, readClip, scan as runScanJob } from './engine/jobs';
+import type { Mode } from './engine/pace';
 import type { View } from './engine/paint';
 import type { ScanResult } from './engine/scan.worker';
 import { Icon } from './Icon';
+import { MODES } from './modes';
 import { Panel } from './Panel';
 import { buildPeople } from './people';
 import { loadSaved, saveEdits, saveScan } from './saved';
+import { Home } from './site/Home';
 import { Stage, type Tool } from './Stage';
 import { Timeline, clock } from './Timeline';
 import type { Box, Clip, Key, Shape } from './types';
 import { freshEdits, useEdits } from './useEdits';
 
 type Job =
-  | { kind: 'scan'; loading: boolean; done: number; found: number; accelerated: boolean; since: number }
+  | { kind: 'scan'; loading: boolean; done: number; found: number; accelerated: boolean; easing: boolean; since: number; mode: Mode }
   | { kind: 'export'; done: number; fps: number }
   | null;
 
@@ -32,7 +35,7 @@ function remaining(job: Extract<Job, { kind: 'scan' }>) {
 export function App() {
   const [clip, setClip] = useState<Clip | null>(null);
   const [scan, setScan] = useState<ScanResult | null>(null);
-  const [thorough, setThorough] = useState(false);
+  const [mode, setMode] = useState<Mode>('fast');
   const [job, setJob] = useState<Job>(null);
   const [error, setError] = useState<string | null>(null);
   const [time, setTime] = useState(0);
@@ -51,7 +54,7 @@ export function App() {
   const people = useMemo(() => buildPeople(scan, edits.regroup, edits.names), [scan, edits.regroup, edits.names]);
   const exporting = job?.kind === 'export';
 
-  const runScan = useCallback(async (c: Clip, deep: boolean) => {
+  const runScan = useCallback(async (c: Clip, mode: Mode) => {
     work.current?.abort();
     const ctl = (work.current = new AbortController());
     setError(null);
@@ -59,13 +62,14 @@ export function App() {
     setSelected(null);
     const since = performance.now();
     let begun = since;
-    setJob({ kind: 'scan', loading: true, done: 0, found: 0, accelerated: true, since });
+    const start = { kind: 'scan' as const, loading: true, done: 0, found: 0, accelerated: true, easing: false, since, mode };
+    setJob(start);
     try {
-      const found = await runScanJob({ file: c.file, thorough: deep }, ctl.signal, (m) => {
-        if (m.type === 'loading') setJob({ kind: 'scan', loading: true, done: m.part, found: 0, accelerated: true, since });
+      const found = await runScanJob({ file: c.file, mode }, ctl.signal, (m) => {
+        if (m.type === 'loading') setJob({ ...start, done: m.part });
         if (m.type === 'progress') {
           if (begun === since) begun = performance.now();
-          setJob({ kind: 'scan', loading: false, done: m.done, found: m.found, accelerated: m.accelerated, since: begun });
+          setJob({ ...start, loading: false, done: m.done, found: m.found, accelerated: m.accelerated, easing: m.easing, since: begun });
         }
       });
       if (ctl.signal.aborted) return;
@@ -79,7 +83,7 @@ export function App() {
     }
   }, []);
 
-  const openFile = useCallback(async (file: File | undefined, deep: boolean) => {
+  const openFile = useCallback(async (file: File | undefined, mode: Mode) => {
     if (!file) return;
     work.current?.abort();
     setError(null);
@@ -94,7 +98,7 @@ export function App() {
       setZoom(1);
       setSelected(null);
       reset(saved?.edits ?? freshEdits);
-      if (saved) { setScan(saved.scan); setJob(null); } else void runScan(next, deep);
+      if (saved) { setScan(saved.scan); setJob(null); } else void runScan(next, mode);
     } catch (e) {
       setJob(null);
       setError(message(e));
@@ -222,6 +226,16 @@ export function App() {
     }
   };
   const cancel = () => { work.current?.abort(); setJob(null); };
+  /** Back to the home page. Finished scans and edits are already saved on this device. */
+  const leave = () => {
+    work.current?.abort();
+    if (clip) URL.revokeObjectURL(clip.url);
+    setClip(null);
+    setScan(null);
+    setJob(null);
+    setError(null);
+    setPlaying(false);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -248,47 +262,24 @@ export function App() {
   }, [clip, exporting, selected, undo, redo, playPause, seek, stepFrame, removeShape]);
 
   const picker = (label: string, className: string) => (
-    <label className={className}>
-      {label}
-      <input type="file" accept="video/*,.mkv" onChange={(e) => { void openFile(e.target.files?.[0], thorough); e.target.value = ''; }} />
+    <label className={className} title={label}>
+      <Icon name="open" /><span>{label}</span>
+      <input type="file" accept="video/*,.mkv" onChange={(e) => { void openFile(e.target.files?.[0], mode); e.target.value = ''; }} />
     </label>
   );
   const dropProps = {
     onDragOver: (e: React.DragEvent) => e.preventDefault(),
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (!exporting) void openFile(e.dataTransfer.files[0], thorough); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (!exporting) void openFile(e.dataTransfer.files[0], mode); },
   };
-  const deep = (
-    <label className="check">
-      <input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} />
-      <span>Thorough scan<small>Takes two to five times longer. Sharper outlines, and better for crowds and people far away.</small></span>
-    </label>
-  );
-
-  if (!clip) {
-    return (
-      <main className="door" {...dropProps}>
-        <div className="lattice" aria-hidden="true" />
-        <div className="welcome">
-          <p className="mark">Satr</p>
-          <h1>Cover people in your video before anyone sees it.</h1>
-          <p>Satr finds each person and covers exactly their outline, from the first frame. You choose who to show, then save the finished video.</p>
-          {picker('Choose a video', 'primary')}
-          <p className="hint">or drop one anywhere on this page</p>
-          {deep}
-          {error && <p className="error" role="alert">{error}</p>}
-          <p className="quiet">Your video stays on this computer. Nothing is uploaded.</p>
-        </div>
-      </main>
-    );
-  }
+  if (!clip) return <Home mode={mode} onMode={setMode} picker={picker} error={error} drop={dropProps} />;
 
   const shape = edits.shapes.find((s) => s.id === selected);
   return (
     <div className="editor" {...dropProps}>
       <header>
-        <p className="mark">Satr</p>
+        <button className="brand" onClick={leave} disabled={exporting} title="Back to the home page"><img src="/icon.svg" alt="" width="24" height="24" /><span>Satr</span></button>
         <span className="file" title={clip.file.name}>{clip.file.name}</span>
-        {result && <p className="ready" role="status">Your video is ready. Watch it through before you publish.</p>}
+        {result && <p className="ready" role="status">Ready. Watch it through before you publish.</p>}
         <div className="actions">
           <button className="plain" onClick={undo} disabled={!canUndo || exporting} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
           <button className="plain" onClick={redo} disabled={!canRedo || exporting} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
@@ -299,37 +290,40 @@ export function App() {
         </div>
       </header>
 
-      {error && <p className="error" role="alert">{error}{!scan && <button onClick={() => void runScan(clip, thorough)}>Scan again</button>}</p>}
+      {error && <p className="error" role="alert">{error}{!scan && <button onClick={() => void runScan(clip, mode)}>Scan again</button>}</p>}
 
       <div className="middle">
         <section className="viewer">
+          <div className="tools">
+            <div className="seg" role="group" aria-label="What a drawn shape does">
+              {([['cover', 'Draw a cover'], ['clear', 'Keep clear']] as const).map(([d, label]) => (
+                <button key={d} aria-pressed={does === d} disabled={!scan || exporting} onClick={() => { setDoes(d); if (tool) setTool({ ...tool, does: d }); }}>{label}</button>
+              ))}
+            </div>
+            {TOOLS.map(([kind, label]) => (
+              <button
+                key={kind} className={`plain${tool?.kind === kind ? ' active' : ''}`} aria-pressed={tool?.kind === kind} aria-label={label} title={label} disabled={!scan || exporting}
+                onClick={() => { video.current?.pause(); setTool(tool?.kind === kind ? null : { kind, does }); }}
+              ><Icon name={kind} /></button>
+            ))}
+            {shape && <button className="secondary" disabled={exporting || time < shape.start || time > shape.end} onClick={() => holdShape(shape)}>Add keyframe</button>}
+            <button className={`secondary check${view === 'mask' ? ' active' : ''}`} aria-pressed={view === 'mask'} disabled={!scan} onClick={() => setView(view === 'mask' ? 'result' : 'mask')} title="See exactly what is covered">Check mask</button>
+          </div>
           <video ref={video} src={clip.url} playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
           <Stage
             key={clip.url} clip={clip} video={video} scan={scan} people={people} edits={edits} time={time} view={view} selected={selected} tool={tool}
             onTime={setTime} onSelect={select} onToggle={(id) => !exporting && toggle(id)} onDraw={addShape} onMove={moveShape} onError={setError}
           />
           <div className="transport">
-            <button className="plain" onClick={() => stepFrame(-1)} aria-label="Back one frame" title="Back one frame"><Icon name="back" /></button>
-            <button className="play" onClick={playPause} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} /></button>
-            <button className="plain" onClick={() => stepFrame(1)} aria-label="Forward one frame" title="Forward one frame"><Icon name="next" /></button>
-            <span className="time">{clock(time, 2)} <small>of {clock(clip.duration, 2)}{scan && `, frame ${frameAt(scan.times, time) + 1}`}</small></span>
-            <select aria-label="Playback speed" value={rate} onChange={(e) => setRate(+e.target.value)}>
+            <span className="time">{clock(time, 2)} <small>of {clock(clip.duration, 2)}{scan && <span>, frame {frameAt(scan.times, time) + 1}</span>}</small></span>
+            <div className="keys">
+              <button className="plain" onClick={() => stepFrame(-1)} aria-label="Back one frame" title="Back one frame"><Icon name="back" /></button>
+              <button className="play" onClick={playPause} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} /></button>
+              <button className="plain" onClick={() => stepFrame(1)} aria-label="Forward one frame" title="Forward one frame"><Icon name="next" /></button>
+            </div>
+            <select className="speed" aria-label="Playback speed" value={rate} onChange={(e) => setRate(+e.target.value)}>
               {[0.1, 0.25, 0.5, 1, 2].map((r) => <option key={r} value={r}>{r}x</option>)}
             </select>
-            <button className={`secondary${view === 'mask' ? ' active' : ''}`} aria-pressed={view === 'mask'} disabled={!scan} onClick={() => setView(view === 'mask' ? 'result' : 'mask')} title="See exactly what is covered">Check mask</button>
-            <div className="tools" role="group" aria-label="Draw by hand">
-              <select aria-label="What the shape does" value={does} disabled={!scan || exporting} onChange={(e) => { const d = e.target.value as Shape['does']; setDoes(d); if (tool) setTool({ ...tool, does: d }); }}>
-                <option value="cover">Draw a cover</option>
-                <option value="clear">Keep clear</option>
-              </select>
-              {TOOLS.map(([kind, label]) => (
-                <button
-                  key={kind} className={`plain${tool?.kind === kind ? ' active' : ''}`} aria-pressed={tool?.kind === kind} aria-label={label} title={label} disabled={!scan || exporting}
-                  onClick={() => { video.current?.pause(); setTool(tool?.kind === kind ? null : { kind, does }); }}
-                ><Icon name={kind} /></button>
-              ))}
-              {shape && <button className="secondary" disabled={exporting || time < shape.start || time > shape.end} onClick={() => holdShape(shape)}>Add keyframe</button>}
-            </div>
           </div>
         </section>
 
@@ -343,7 +337,8 @@ export function App() {
                 <h2>{job.loading ? 'Getting ready' : 'Finding people'}</h2>
                 <progress value={job.loading && !job.done ? undefined : job.done} />
                 <p>{job.loading ? 'Loading the detector. It is kept on this computer, so this only takes a while once.' : `${Math.round(job.done * 100)}% scanned. ${remaining(job)}`}</p>
-                {!job.loading && !job.accelerated && <p className="note">This browser isn’t using your graphics card, so scanning is several times slower. Chrome or Edge will usually fix that.</p>}
+                {!job.loading && !job.accelerated && <p className="note">This browser isn’t using your graphics card, so scanning is several times slower. {job.mode === 'fast' ? 'An up-to-date Chrome or Edge may fix that.' : 'Fast is the better choice here, or try Chrome or Edge.'}</p>}
+                {job.easing && <p className="note">This device is busy or getting warm, so the scan has slowed down to let it keep up.</p>}
                 <p className="note">The whole picture stays blurred until the scan is done.</p>
               </>
             ) : (
@@ -358,8 +353,16 @@ export function App() {
         )}
       </div>
 
+      <div className="deck">
       <div className="zoom">
-        {scan && !exporting && <button className="link" onClick={() => void runScan(clip, !thorough ? true : thorough)}>Scan again, thoroughly</button>}
+        {scan && !exporting && (
+          <label>Scan again
+            <select value="" onChange={(e) => { const m = e.target.value as Mode; setMode(m); void runScan(clip, m); }}>
+              <option value="" disabled>{scan.mode ? `This was ${MODES.find((m) => m.mode === scan.mode)?.name}` : 'Choose a scan'}</option>
+              {MODES.map((m) => <option key={m.mode} value={m.mode}>{m.name}</option>)}
+            </select>
+          </label>
+        )}
         <label>Zoom timeline<input type="range" min={0} max={1} step={0.01} value={Math.log(zoom) / Math.log(60)} onChange={(e) => setZoom(60 ** +e.target.value)} /></label>
       </div>
       <Timeline
@@ -367,6 +370,7 @@ export function App() {
         onSeek={seek} onSelect={select} onFlip={flip} onCue={moveCue}
         onTrim={(id, start, end) => patchShape(id, (m) => ({ ...m, start, end }), `trim-${id}`)}
       />
+      </div>
     </div>
   );
 }

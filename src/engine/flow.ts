@@ -3,7 +3,6 @@
  * (the idea behind DIS optical flow). Runs in a few milliseconds on the CPU, so it keeps working
  * while the GPU is busy with the network.
  */
-export const FLOW_LONG = 192;
 const PATCH = 8;
 const STRIDE = 4;
 const LEVELS = 4;
@@ -86,20 +85,41 @@ function compare(a: Level, b: Level, px: number, py: number, u: number, v: numbe
   return err;
 }
 
-export function computeFlow(from: Pyramid, to: Pyramid): Flow {
+/** Side of one square of a Focus, in pixels. */
+export const CELL = 8;
+/** Where motion has to be exact: one value for each square of the picture, row by row. Elsewhere a rough answer will do. */
+export interface Focus { w: number; on: Uint8Array }
+
+export function computeFlow(from: Pyramid, to: Pyramid, focus: Focus | null = null): Flow {
   let prev: Flow | null = null;
-  for (let l = from.length - 1; l >= 0; l--) prev = refine(from[l], to[l], prev, STEPS[l]);
+  for (let l = from.length - 1; l >= 0; l--) prev = refine(from[l], to[l], prev, STEPS[l], l < 2 ? focus : null, l);
   return prev!;
 }
 
-function refine(a: Level, b: Level, coarse: Flow | null, steps: number): Flow {
+function refine(a: Level, b: Level, coarse: Flow | null, steps: number, focus: Focus | null, level: number): Flow {
   const { w, h } = a;
   const cols = Math.floor((w - PATCH - 1) / STRIDE) + 1;
   const rows = Math.floor((h - PATCH - 1) / STRIDE) + 1;
   const us = new Float32Array(cols * rows);
   const vs = new Float32Array(cols * rows);
 
+  const rough = new Uint8Array(cols * rows);
+  if (focus && coarse) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const px = c * STRIDE + PATCH / 2;
+        const py = r * STRIDE + PATCH / 2;
+        if (focus.on[Math.floor((py << level) / CELL) * focus.w + Math.floor((px << level) / CELL)]) continue;
+        const k = (Math.min(coarse.h - 1, py >> 1) * coarse.w + Math.min(coarse.w - 1, px >> 1)) * 2;
+        rough[r * cols + c] = 1;
+        us[r * cols + c] = coarse.d[k] * 2;
+        vs[r * cols + c] = coarse.d[k + 1] * 2;
+      }
+    }
+  }
+
   const search = (r: number, c: number, dir: number) => {
+    if (rough[r * cols + c]) return;
     const px = c * STRIDE;
     const py = r * STRIDE;
     let u = 0;
@@ -194,7 +214,7 @@ function refine(a: Level, b: Level, coarse: Flow | null, steps: number): Flow {
       const v = vs[r * cols + c];
       const px = c * STRIDE;
       const py = r * STRIDE;
-      compare(a, b, px, py, u, v);
+      if (rough[r * cols + c]) diff.fill(0); else compare(a, b, px, py, u, v);
       for (let y = 0, k = 0; y < PATCH; y++) {
         for (let x = 0; x < PATCH; x++, k++) {
           const q = (py + y) * w + px + x;

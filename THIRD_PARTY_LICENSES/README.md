@@ -6,15 +6,15 @@ If you host a build of Satr, or pass it on, include this folder with it. `npm ru
 
 ## Models, in `public/models`
 
-### Person outlines: `person-f16.onnx`, `person-f32.onnx`
+### Person outlines: `person-*.onnx`, `fast-*.onnx`
 
-Both are modified versions of RF-DETR-Seg Small.
+All are modified versions of RF-DETR-Seg Small.
 
 | | |
 |---|---|
 | Original | [Roboflow/rf-detr-seg-small](https://huggingface.co/Roboflow/rf-detr-seg-small), revision `f4dbd7b1421861b638a68ceb50dbde7d64395307`. Code: [roboflow/rf-detr](https://github.com/roboflow/rf-detr) |
 | Copyright | Copyright 2025 Roboflow, Inc. |
-| ONNX export used | [Younicorn/rf-detr-seg-small-ONNX](https://huggingface.co/Younicorn/rf-detr-seg-small-ONNX), revision `2890e3b1f940730d992e67a355bedd56cd4dd666`, file `onnx/model.onnx` |
+| ONNX export used for `person-*.onnx` | [Younicorn/rf-detr-seg-small-ONNX](https://huggingface.co/Younicorn/rf-detr-seg-small-ONNX), revision `2890e3b1f940730d992e67a355bedd56cd4dd666`, file `onnx/model.onnx` |
 | SHA-256 of that file | `b1eeb8087c84c0249befe815587bd0e08c51e2840839565a412bca8f2cd28066` |
 | Licence | Apache License 2.0, stated by both: [RF-DETR-LICENSE.txt](RF-DETR-LICENSE.txt) |
 
@@ -24,6 +24,13 @@ Both are modified versions of RF-DETR-Seg Small.
 - Only the best person masks come out, instead of every class.
 - The graph was simplified, and some operations and weights were merged.
 - `person-f16.onnx` computes in half precision. `person-f32.onnx` computes in full precision and stores its weights in half precision.
+
+The `fast-*.onnx` files were made from Roboflow's original weights at the revision above, by `tools/build_fast_models.py`. Nothing was retrained.
+
+- The picture goes in at 240 or 192 pixels instead of 384, as RGBA numbers, and only the best person masks come out.
+- Sorting steps were replaced by arithmetic that runs on a graphics card.
+- `fast-*-f16.onnx` and `fast-*-f32.onnx` hold only the graph and the few weights that differ. They read the rest from `person-f16.onnx` and `person-f32.onnx`.
+- `fast-240-q8.onnx` stores its weights in 8 bits, and some operations were merged or written out. `fast-192-q8.onnx` reads its weights from that file.
 
 RF-DETR has no NOTICE file. Its source files carry these notices for the work it builds on:
 
@@ -65,4 +72,5 @@ These are not stored in this repository. `npm install` fetches them, unmodified,
 | [TensorFlow.js](https://github.com/tensorflow/tfjs), inside Human | 4.22.0 | Copyright 2017 Google LLC | Apache License 2.0: [licence](Apache-2.0.txt) |
 | [React](https://github.com/facebook/react), React DOM, Scheduler | 19.3.1, 19.3.1, 0.28.0 | Meta Platforms, Inc. and affiliates | MIT: [licence](React-LICENSE.txt) |
 | [Mediabunny](https://github.com/Vanilagy/mediabunny) | 1.66.7 | Vanilagy and contributors | MPL 2.0: [licence](Mediabunny-LICENSE.txt). Its source code is at the link on the left |
+| [Vercel Blob](https://github.com/vercel/storage), on the server only | 2.9.0 | Vercel, Inc. | Apache License 2.0: [licence](Apache-2.0.txt) |
 | [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) | 5.3.1 (Fontsource) | The Schibsted-Grotesk Project Authors | SIL Open Font License 1.1: [licence](Schibsted-Grotesk-LICENSE.txt) |

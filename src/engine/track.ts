@@ -1,6 +1,6 @@
 import type { Flow } from './flow';
 import {
-  area, blend, carry, drift, overlap, pack, RunWriter, shared,
+  area, blend, carry, drift, join, overlap, pack, RunWriter, shared,
   type Grid, type Head, type MaskRun, type Patch,
 } from './masks';
 import type { Sighting } from './net';
@@ -52,19 +52,21 @@ export interface Live {
   /** Usual size lately, fading so that someone walking away still counts as whole. */
   usual: number;
   runs: RunWriter[];
+  /** The last look was doubted. */
+  doubt: boolean;
   /** Masks guessed while nobody saw this person. Kept only if they turn up again soon. */
   coast: { frame: number; patch: Patch; head: Head | null }[];
 }
 
 /** Clothing colours: one histogram for the upper half of the body and one for the lower. */
-export function describe(p: Patch, rgba: Uint8Array, size: number, grid: Grid): Float32Array {
+export function describe(p: Patch, rgba: Uint8ClampedArray, w: number, rows: number, grid: Grid): Float32Array {
   const h = new Float32Array(128);
   for (let y = 0; y < p.h; y++) {
-    const iy = Math.min(size - 1, ((p.y + y + 0.5) / grid.h) * size | 0);
+    const iy = Math.min(rows - 1, ((p.y + y + 0.5) / grid.h) * rows | 0);
     const half = y * 2 < p.h ? 0 : 64;
     for (let x = 0; x < p.w; x++) {
       if (p.a[y * p.w + x] < 200) continue;
-      const i = (iy * size + Math.min(size - 1, ((p.x + x + 0.5) / grid.w) * size | 0)) * 4;
+      const i = (iy * w + Math.min(w - 1, ((p.x + x + 0.5) / grid.w) * w | 0)) * 4;
       h[half + ((rgba[i] >> 6) << 4 | (rgba[i + 1] >> 6) << 2 | rgba[i + 2] >> 6)]++;
     }
   }
@@ -155,7 +157,8 @@ export class Tracker {
   private since = 0;
   private nextId = 1;
 
-  constructor(private grid: Grid, private fps: number) {}
+  /** `steady` doubts a look that suddenly shows much less of someone, until a second one agrees. */
+  constructor(private grid: Grid, private fps: number, private steady = false) {}
 
   get count() { return this.done.length + this.lost.length + this.live.length; }
 
@@ -224,6 +227,10 @@ export class Tracker {
       if (!s) { if (this.coast(l, path, from, steps)) still.push(l); else this.lose(l); continue; }
 
       this.settleCoast(l);
+      const end = path[path.length - 1];
+      // Nobody shrinks by a fifth in a moment, but the small network now and then misses an arm or a leg for one look.
+      l.doubt = this.steady && !l.doubt && path.length === steps.length && area(s.patch) < area(end) * 0.8 && shared(s.patch, end) > area(s.patch) * 0.6;
+      if (l.doubt) s.patch = join(s.patch, end, 60);
       // Meet in the middle: carried forward from the last look, and backward from this one.
       const back: (Patch | null)[] = new Array(steps.length).fill(null);
       back[steps.length - 1] = s.patch;
@@ -264,7 +271,7 @@ export class Tracker {
       if (!l) {
         l = {
           id: this.nextId++, shot: this.shot, patch: s.patch, head: null, faceAt: -1e9, faceNext: 0, misses: 0, look, votes: { woman: 0, man: 0, count: 0 },
-          print: null, prints: 0, best: 0, thumb: null, peak: 0, hits: 0, seen: to, size: 0, whole: s.patch, early: s.patch, born: to, usual: 0, runs: [new RunWriter(first)], coast: [],
+          print: null, prints: 0, best: 0, thumb: null, peak: 0, hits: 0, seen: to, size: 0, whole: s.patch, early: s.patch, born: to, usual: 0, runs: [new RunWriter(first)], coast: [], doubt: false,
         };
       } else if (l.runs[l.runs.length - 1].next < first) l.runs.push(new RunWriter(first));
       before.forEach((p, k) => this.write(l, first + k, p));

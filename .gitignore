@@ -60,3 +60,9 @@ venv/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Website photos while working on your own computer
+.data/
+
+# Vercel's own folder
+.vercel/
