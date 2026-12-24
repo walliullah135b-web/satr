@@ -1,7 +1,6 @@
 /* The home page has its own look: tile cobalt, white and one red. Nothing here reaches the editor or the dashboard. */
 .home {
   --field: #1a3cc2; --ink: #0b1230; --dim: #4c5678; --red: #b8321f;
-  --glide: cubic-bezier(.16, 1, .3, 1);
   --edge: clamp(20px, 3.4vw, 56px);
   font: 450 17px/1.5 'Kufam Variable', system-ui, sans-serif;
   color: var(--ink); background: #fff; position: relative;
@@ -39,6 +38,9 @@
 .home .bar:not(.solid) .pick { display: none; }
 .home .bar nav { display: flex; gap: 28px; margin-left: auto; font-size: 16px; }
 .home .bar nav a { padding: 10px 0 6px; }
+.home .motion { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 16px; }
+.home .motion svg { width: 20px; height: 20px; }
+@media (hover: hover) { .home .motion:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; } }
 .home .name { display: inline-flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 650; letter-spacing: -.04em; text-decoration: none; }
 .home .star { width: 24px; height: 24px; transition: rotate .9s var(--glide); }
 .home .name:hover .star { rotate: 45deg; }
@@ -52,8 +54,20 @@
 .home .hero { display: flex; flex-direction: column; color: #fff; padding-top: clamp(84px, 11svh, 116px); }
 .home h1 { --size: min(max(calc(150vw / var(--long)), 4.4vw), 16.2svh, 156px); font-size: var(--size); line-height: .96; margin-left: -.05em; }
 .home h1 span { display: block; clip-path: inset(-12% 101% -22% -4%); }
-.home.told h1 span { animation: open 1.1s var(--glide) .05s forwards; }
-.home.told h1 span + span { animation-delay: .17s; }
+.home.told h1 span { animation: open 1.1s var(--glide) var(--after, .05s) forwards; }
+.home.told h1 span + span { animation-delay: calc(var(--after, .05s) + .12s); }
+/* Each word arrives made of the screen and turns white. Pointing at one covers it again. */
+.home h1 i { font-style: normal; color: transparent; padding: .1em .07em; margin: 0 -.07em; background: linear-gradient(#fff, #fff) 0 100% / 100% 100% no-repeat, #fff var(--tile) 0 0 / 46px 46px; background-clip: text; transition: background-size .55s var(--glide); }
+.home.told h1 i { animation: whiten .9s cubic-bezier(.65, 0, .2, 1) calc(var(--after, .05s) + .55s) backwards; }
+@keyframes whiten { from { background-size: 100% 0%, 46px 46px; } }
+@media (hover: hover) { .home h1 i:hover { background-size: 100% 0%, 46px 46px; } }
+@media (forced-colors: active) { .home h1 i { color: CanvasText; } }
+
+/* The screen is down when the page opens, and lifts off it. */
+.home .opening { position: fixed; height: calc(100svh + 62px); z-index: 6; }
+.home.told .opening { animation: lift 1.15s cubic-bezier(.7, 0, .16, 1) .1s forwards; }
+.home:has(.opening) { --after: .55s; }
+@keyframes lift { to { translate: 0 -100%; visibility: hidden; } }
 @keyframes open { to { clip-path: inset(-12% -4% -22% -4%); } }
 .home .start { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px 64px; margin-top: clamp(20px, 3.4svh, 36px); }
 .home .go { display: flex; align-items: center; gap: 12px 24px; flex-wrap: wrap; }
@@ -84,7 +98,7 @@
 .home .tracks button { display: grid; grid-template-columns: var(--names) 1fr 76px; align-items: center; gap: 12px; width: 100%; min-height: 40px; text-align: left; font-size: 16px; }
 .home .tracks i { position: relative; height: 18px; }
 .home .tracks b { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 0 0 2px var(--ink); }
-.home .tracks b.on { box-shadow: none; background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='-9 -9 18 18'%3E%3Cpath d='M0-8 2.3-5.6H5.6V-2.3L8 0 5.6 2.3V5.6H2.3L0 8-2.3 5.6H-5.6V2.3L-8 0-5.6-2.3V-5.6H-2.3Z' fill='%23fff'/%3E%3C/svg%3E"); }
+.home .tracks b.on { box-shadow: none; background: var(--field) var(--tile-small); }
 .home .tracks em { font-style: normal; font-weight: 600; text-align: right; }
 .home .tracks button:hover em { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
 .home .head { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--red); left: calc(var(--names) + 12px + (100% - var(--names) - 100px) * .38); }
@@ -112,6 +126,13 @@
 .home .speeds input:checked ~ span { color: var(--field); background-size: 100% .07em; background-position: 0 92%; }
 .home .speeds input:checked ~ small { color: var(--ink); }
 @media (hover: hover) { .home .speeds label:hover span { color: var(--field); } }
+/* The chosen speed covers its own word, about as much slower as the speed itself is. */
+.home .speeds span { position: relative; }
+.home .speeds span::after { content: attr(data-word) / ''; position: absolute; inset: -.1em -.06em; padding: .1em .06em; color: transparent; background: var(--field) var(--tile-ink) 0 0 / .15em .15em; background-clip: text; clip-path: inset(0 100% 0 0); }
+.home .speeds.seen input:checked ~ span::after, .home.flat .speeds input:checked ~ span::after { clip-path: inset(0); transition: clip-path var(--takes) linear .35s; }
+.home .speeds { --takes: 1.2s; }
+.home .speeds [data-mode=standard] { --takes: 3.6s; }
+.home .speeds [data-mode=thorough] { --takes: 7.2s; }
 
 .home .owner-banner { display: block; width: 100%; height: auto; max-height: 90vh; object-fit: cover; background: #fff; }
 .home .owner-gallery { columns: 2; column-gap: 12px; padding: 12px; background: #fff; }
@@ -129,7 +150,9 @@
 @media (max-width: 820px) {
   .home .bar { height: 64px; gap: 16px; }
   .home .bar nav { gap: 18px; font-size: 15px; }
-  .home .bar.solid nav { display: none; }
+  .home .bar.solid nav, .home .bar.solid .motion { display: none; }
+  .home .motion span { display: none; }
+  .home .motion { min-width: 32px; justify-content: center; }
   .home .bar.solid .pick { margin-left: auto; }
   .home .hero { padding-top: 76px; }
   .home h1 { --size: min(max(calc(245vw / var(--long)), 9vw), 8.4svh, 100px); line-height: 1.05; }
@@ -155,25 +178,23 @@
   .home .speeds legend { margin-bottom: 20px; }
 }
 
-/* Movement turned off, or a very short screen: the same page as plain blocks, with the street under the headline. Move.ts asks the same question. */
-@media (prefers-reduced-motion: reduce), (max-height: 599px) {
-  .home .tale, .home .zero { height: auto; }
-  .home .pin { position: relative; height: auto; display: flex; flex-direction: column; }
-  .home .pin .street { position: relative; order: 1; height: 340px; }
-  .home .hero, .home .act { position: relative; inset: auto; }
-  .home .hero { padding-bottom: 24px; }
-  .home .owner-hero { flex: none; margin-top: 24px; max-height: 420px; }
-  .home .act { order: 3; padding-top: 32px; padding-bottom: 40px; }
-  .home .act > * { clip-path: none; }
-  .home .picks { order: 2; }
-  .home .covers, .home .saves { color: #fff; }
-  .home .saves { display: block; }
-  .home .player, .home .disc { display: none; }
-  .home .hold { position: relative; height: auto; padding: 72px var(--edge); }
-  .home .ring { border: 6vw solid var(--field); }
-  .home .limits { position: relative; inset: auto; grid-column: 1 / -1; margin: 40px calc(var(--edge) * -1) -72px; }
-  .home .speeds { margin-top: 0; min-height: 0; }
-  .home .speeds .hem { display: none; }
-  .home .last { position: relative; height: 780px; }
-}
-@media (prefers-reduced-motion: reduce) { .home h1 span { animation: none !important; clip-path: none; } }
+/* Movement turned off, or a very short screen: the same page as plain blocks, with the street under the headline. Home.tsx decides which. */
+.home.flat .tale, .home.flat .zero { height: auto; }
+.home.flat .pin { position: relative; height: auto; display: flex; flex-direction: column; }
+.home.flat .pin .street { position: relative; order: 1; height: 340px; }
+.home.flat .hero, .home.flat .act { position: relative; inset: auto; }
+.home.flat .hero { padding-bottom: 24px; }
+.home.flat .owner-hero { flex: none; margin-top: 24px; max-height: 420px; }
+.home.flat .act { order: 3; padding-top: 32px; padding-bottom: 40px; }
+.home.flat .act > * { clip-path: none; }
+.home.flat .picks { order: 2; }
+.home.flat .covers, .home.flat .saves { color: #fff; }
+.home.flat .saves { display: block; }
+.home.flat .player, .home.flat .disc { display: none; }
+.home.flat .hold { position: relative; height: auto; padding: 72px var(--edge); }
+.home.flat .ring { border: 6vw solid var(--field); }
+.home.flat .limits { position: relative; inset: auto; grid-column: 1 / -1; margin: 40px calc(var(--edge) * -1) -72px; }
+.home.flat .speeds { margin-top: 0; min-height: 0; }
+.home.flat .speeds .hem { display: none; }
+.home.flat .last { position: relative; height: 780px; }
+[data-motion=off] .home h1 span { clip-path: none; }

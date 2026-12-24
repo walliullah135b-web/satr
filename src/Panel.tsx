@@ -4,6 +4,7 @@ import type { ScanResult } from './engine/scan.worker';
 import type { Area, CoverStyle, Edits, Look, Person, Rule } from './types';
 import type { Change } from './useEdits';
 import { Icon } from './Icon';
+import { Slider } from './Slider';
 import { clock } from './Timeline';
 
 const RULES: [Rule, string][] = [['everyone', 'Everyone'], ['women', 'Women'], ['men', 'Men'], ['noone', 'No one']];
@@ -14,7 +15,7 @@ function Choice<T extends string>({ name, label, value, options, onPick }: {
   name: string; label: string; value: T; options: [T, string][]; onPick: (v: T) => void;
 }) {
   return (
-    <div className="choice" role="radiogroup" aria-label={label}>
+    <div className={`choice ${name}`} role="radiogroup" aria-label={label}>
       <span className="name">{label}</span>
       <div>
         {options.map(([v, text]) => (
@@ -89,12 +90,12 @@ export function Panel({ scan, people, edits, time, selected, change, onSelect, o
       {guessing && <p className="note">This is a guess from faces and can be wrong. Anyone it isn’t sure about stays covered.</p>}
 
       <ul className="people">
-        {listed.map((p) => {
+        {listed.map((p, i) => {
           const here = time >= p.start && time < p.end;
           const covered = isCovered(p, edits, here ? time : p.start);
           const mixed = (edits.cues[p.id] ?? []).length > 0;
           return (
-            <li key={p.id} className={selected === p.id ? 'on' : ''}>
+            <li key={p.id} className={selected === p.id ? 'on' : ''} style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}>
               <button className="who" onClick={() => onSelect(p.id, true)}>
                 <span className={`thumb${covered ? ' covered' : ''}`}>{p.thumb && <img src={p.thumb} alt="" />}</span>
                 <span>
@@ -167,9 +168,9 @@ export function Panel({ scan, people, edits, time, selected, change, onSelect, o
         <Choice name="style" label="Cover with" value={edits.look.style} options={STYLES} onPick={(style) => look({ style })} />
         {edits.look.style === 'solid'
           ? <label className="slide">Colour<input type="color" value={edits.look.colour} onChange={(e) => look({ colour: e.target.value }, 'colour')} /></label>
-          : <label className="slide">Strength<input type="range" min={0} max={1} step={0.05} value={edits.look.strength} onChange={(e) => look({ strength: +e.target.value }, 'strength')} /></label>}
-        <label className="slide">Soft edge<input type="range" min={0} max={1} step={0.05} value={edits.look.feather} onChange={(e) => look({ feather: +e.target.value }, 'feather')} /></label>
-        <label className="slide">Outline<input type="range" min={-1} max={1} step={0.05} value={edits.look.grow} title="Left: tighter. Right: looser." onChange={(e) => look({ grow: +e.target.value }, 'grow')} /></label>
+          : <label className="slide">Strength<Slider min={0} max={1} step={0.05} value={edits.look.strength} onValue={(strength) => look({ strength }, 'strength')} /></label>}
+        <label className="slide">Soft edge<Slider min={0} max={1} step={0.05} value={edits.look.feather} onValue={(feather) => look({ feather }, 'feather')} /></label>
+        <label className="slide">Outline<Slider min={-1} max={1} step={0.05} value={edits.look.grow} title="Left: tighter. Right: looser." onValue={(grow) => look({ grow }, 'grow')} /></label>
       </div>
     </aside>
   );

@@ -9,27 +9,23 @@ export interface Move { cover(next: Covered): void; measure(): void; stop(): voi
 const HIDDEN = 'inset(-12% 101% -22% -2%)', OPEN = 'inset(-12% -2% -22% -2%)', GONE = 'inset(-12% -2% -22% 101%)';
 
 /** Everything that moves on the home page. The page reads and works without it. */
-export function start(root: HTMLElement, onCover: (c: Covered) => void): Move {
+export function start(root: HTMLElement, onCover: (c: Covered) => void, { still, flat, opening }: { still: boolean; flat: boolean; opening: boolean }): Move {
   const $ = <T extends HTMLElement>(q: string) => root.querySelector<T>(q)!;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  // Without room for words above the street, or without movement, the page is laid out as plain blocks. home.css asks the same question.
-  const flat = matchMedia('(prefers-reduced-motion: reduce), (max-height: 599px)');
   const tale = $('.tale'), pin = $('.pin'), hero = $('.hero'), main = $('main'), bar = $('.bar');
   const street = new Street($<HTMLCanvasElement>('.pin .street')), end = new Street($<HTMLCanvasElement>('.last .street'));
-  street.still = end.still = calm.matches;
+  street.still = end.still = still;
   // A phone shows two or three people at a time, so the one who is not covered starts in view.
   if (street.canvas.clientWidth < 700) street.gather('Speaker', 0.3);
   const off = new AbortController(), on = { signal: off.signal };
 
   const put = (p: Person, covered: boolean, delay = 0, fast = false) => {
     p.covered = covered;
-    if (calm.matches) gsap.set(p, { cover: +covered });
+    if (still) gsap.set(p, { cover: +covered });
     else gsap.to(p, { cover: +covered, duration: fast ? 0.45 : 0.8, delay, ease: 'power3.inOut', overwrite: true });
   };
   const state = (): Covered => Object.fromEntries(street.people.filter((p) => p.figure.kind !== 'cat').map((p) => [p.name, p.covered]));
-  // The first thing a visitor sees happen: covers come down over the crowd, one after another, on everyone but the speaker.
-  const byPlace = [...street.people].sort((a, b) => a.x - b.x);
-  byPlace.forEach((p, i) => { if (p.figure.kind !== 'cat' && p.name !== 'Speaker') put(p, true, 0.7 + i * 0.13); });
+  // The first thing a visitor sees happen: the screen lifts, but stays on everyone, and then leaves the speaker too.
+  for (const p of street.people) if (p.figure.kind !== 'cat') { p.covered = p.name !== 'Speaker'; p.cover = 1; if (!p.covered) put(p, false, opening && !flat ? 1.5 : 0.3); }
   for (const p of end.people) if (p.figure.kind !== 'cat') { p.covered = true; p.cover = 1; }
 
   /** People are as tall as the room under the words allows, whatever the owner has written there. */
@@ -40,7 +36,7 @@ export function start(root: HTMLElement, onCover: (c: Covered) => void): Move {
     return Math.min(most, Math.max(0.2, (h * 0.955 - low - 14) / (h * 1.03)));
   };
   const fit = () => {
-    if (flat.matches) { end.view.tall = 0.42; return; }
+    if (flat) { end.view.tall = 0.42; return; }
     tall.hero = under(pin, root.querySelector('.trouble') ? ['.start', '.trouble'] : ['.start'], 0.46);
     tall.act = under(pin, ['.covers p', '.fits p', '.picks p'], 0.56);
     end.view.tall = under($('.last'), ['.end .pick', '.meaning'], 0.46);
@@ -48,14 +44,18 @@ export function start(root: HTMLElement, onCover: (c: Covered) => void): Move {
 
   let story: gsap.core.Timeline | null = null, sealed = false, waiting = false;
   const LIFT = 5;
-  const matching = gsap.matchMedia();
   const slot = () => {
     const s = $('.slot').getBoundingClientRect(), p = pin.getBoundingClientRect();
     street.slot = { x: s.left - p.left, y: s.top - p.top, w: s.width, h: s.height };
   };
 
   fit();
-  matching.add('(prefers-reduced-motion: no-preference) and (min-height: 600px)', () => {
+  const made = gsap.context(() => {
+    if (flat) {
+      Object.assign(street.view, { drop: 0, tight: 1, shrink: 0, tall: 0.88 });
+      street.bare = 0;
+      return;
+    }
     street.view = Object.assign(street.view, { drop: 0, tight: 0, shrink: 0, tall: tall.hero });
     street.bare = end.bare = 0.46;
     const parts = (act: string) => gsap.utils.toArray<HTMLElement>(`${act} > *`, root);
@@ -90,14 +90,23 @@ export function start(root: HTMLElement, onCover: (c: Covered) => void): Move {
       .fromTo(gsap.utils.toArray<HTMLElement>('.limits > *', root), { clipPath: HIDDEN }, { clipPath: OPEN, duration: 0.4, stagger: 0.12, ease: 'power2.out', immediateRender: true }, 1.42)
       .to({}, { duration: 0.35 });
 
-    gsap.fromTo(gsap.utils.toArray<HTMLElement>('.speeds legend, .speeds label', root), { clipPath: HIDDEN }, { clipPath: OPEN, duration: 1, stagger: 0.09, ease: 'expo.out', clearProps: 'clipPath', scrollTrigger: { trigger: '.speeds', start: 'top 45%' } });
-    return () => { story = null; disc.style.clipPath = limits.style.clipPath = hero.style.clipPath = ''; };
+    gsap.fromTo(gsap.utils.toArray<HTMLElement>('.none > *, .count .unit', root), { clipPath: HIDDEN }, { clipPath: OPEN, duration: 1, stagger: 0.14, ease: 'expo.out', scrollTrigger: { trigger: hold, start: 'top 55%' } });
+
+    // The chosen speed covers its own word as fast as it works, starting when it is first seen.
+    const speeds = $('.speeds');
+    gsap.fromTo(gsap.utils.toArray<HTMLElement>('.speeds legend, .speeds label', root), { clipPath: HIDDEN }, { clipPath: OPEN, duration: 1, stagger: 0.09, ease: 'expo.out', clearProps: 'clipPath', scrollTrigger: { trigger: speeds, start: 'top 45%', onEnter: () => speeds.classList.add('seen') } });
+    return () => { story = null; speeds.classList.remove('seen'); disc.style.clipPath = limits.style.clipPath = hero.style.clipPath = ''; };
   });
-  matching.add('(prefers-reduced-motion: reduce), (max-height: 599px)', () => {
-    Object.assign(street.view, { drop: 0, tight: 1, shrink: 0, tall: 0.88 });
-    street.bare = 0;
-    street.empty = false; street.follow = null;
-  });
+
+  // The owner's pictures arrive after the page, and each is uncovered once as it is reached.
+  const seen = new WeakSet<Element>();
+  const uncover = () => {
+    if (!flat) made.add(() => gsap.utils.toArray<HTMLElement>('.owner-banner, .owner-gallery img', root).forEach((p) => {
+      if (seen.has(p)) return;
+      seen.add(p);
+      gsap.fromTo(p, { clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0% 0)', duration: 1.1, ease: 'expo.out', scrollTrigger: { trigger: p, start: 'top 82%' } });
+    }));
+  };
 
   const tick = (_: number, ms: number) => {
     const view = innerHeight, edge = main.getBoundingClientRect().bottom;
@@ -115,7 +124,7 @@ export function start(root: HTMLElement, onCover: (c: Covered) => void): Move {
       hero.inert = v.drop >= 1;
     } else hero.inert = false;
     if (tale.getBoundingClientRect().bottom > 0 && street.sees()) street.draw(ms / 1000);
-    if (edge < view + 80 || (flat.matches && end.sees())) end.draw(ms / 1000);
+    if (edge < view + 80 || (flat && end.sees())) end.draw(ms / 1000);
   };
   gsap.ticker.add(tick);
 
@@ -139,6 +148,7 @@ export function start(root: HTMLElement, onCover: (c: Covered) => void): Move {
 
   // The bar leaves on the way down and comes back on the way up.
   let y = scrollY;
+  bar.classList.remove('away', 'solid');
   addEventListener('scroll', () => {
     if (Math.abs(scrollY - y) > 6 || scrollY < 10) { bar.classList.toggle('away', scrollY > y && scrollY > 80); y = scrollY; }
     bar.classList.toggle('solid', scrollY > innerHeight * 0.5);
@@ -156,13 +166,13 @@ export function start(root: HTMLElement, onCover: (c: Covered) => void): Move {
     else if (t.closest('.last')) scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
   }, on);
 
-  const measure = () => { street.resize(); end.resize(); fit(); ScrollTrigger.refresh(); };
+  const measure = () => { uncover(); street.resize(); end.resize(); fit(); ScrollTrigger.refresh(); };
   const watch = new ResizeObserver(() => { street.resize(); end.resize(); });
   watch.observe(street.canvas); watch.observe(end.canvas);
   void document.fonts.ready.then(() => { if (!off.signal.aborted) measure(); });
   return {
     cover(next) { waiting = false; for (const p of street.people) if (p.name in next && p.covered !== next[p.name]) put(p, next[p.name], 0, true); },
     measure,
-    stop() { off.abort(); watch.disconnect(); gsap.ticker.remove(tick); matching.revert(); gsap.killTweensOf([...street.people, ...end.people]); },
+    stop() { off.abort(); watch.disconnect(); gsap.ticker.remove(tick); made.revert(); gsap.killTweensOf([...street.people, ...end.people]); hero.inert = false; },
   };
 }

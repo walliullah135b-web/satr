@@ -6,14 +6,18 @@ import type { View } from './engine/paint';
 import type { ScanResult } from './engine/scan.worker';
 import { Icon } from './Icon';
 import { MODES } from './modes';
+import { handover } from './motion';
 import { Panel } from './Panel';
 import { buildPeople } from './people';
 import { loadSaved, saveEdits, saveScan } from './saved';
+import { Screen, Star } from './Screen';
 import { Home } from './site/Home';
 import { Stage, type Tool } from './Stage';
+import { Slider } from './Slider';
 import { Timeline, clock } from './Timeline';
 import type { Box, Clip, Key, Shape } from './types';
 import { freshEdits, useEdits } from './useEdits';
+import './editor.css';
 
 type Job =
   | { kind: 'scan'; loading: boolean; done: number; found: number; accelerated: boolean; easing: boolean; since: number; mode: Mode }
@@ -50,6 +54,8 @@ export function App() {
   const { edits, change, undo, redo, reset, canUndo, canRedo } = useEdits();
   const video = useRef<HTMLVideoElement>(null);
   const work = useRef<AbortController>(null);
+  const atHome = useRef(true);
+  atHome.current = !clip;
 
   const people = useMemo(() => buildPeople(scan, edits.regroup, edits.names), [scan, edits.regroup, edits.names]);
   const exporting = job?.kind === 'export';
@@ -90,15 +96,18 @@ export function App() {
     try {
       const next = await readClip(file);
       const saved = await loadSaved(file);
-      setClip((old) => { if (old) URL.revokeObjectURL(old.url); return next; });
-      setTime(0);
-      setPlaying(false);
-      setTool(null);
-      setView('result');
-      setZoom(1);
-      setSelected(null);
-      reset(saved?.edits ?? freshEdits);
-      if (saved) { setScan(saved.scan); setJob(null); } else void runScan(next, mode);
+      const show = () => {
+        setClip((old) => { if (old) URL.revokeObjectURL(old.url); return next; });
+        setTime(0);
+        setPlaying(false);
+        setTool(null);
+        setView('result');
+        setZoom(1);
+        setSelected(null);
+        reset(saved?.edits ?? freshEdits);
+        if (saved) { setScan(saved.scan); setJob(null); } else void runScan(next, mode);
+      };
+      if (atHome.current) handover('open', show); else show();
     } catch (e) {
       setJob(null);
       setError(message(e));
@@ -229,12 +238,14 @@ export function App() {
   /** Back to the home page. Finished scans and edits are already saved on this device. */
   const leave = () => {
     work.current?.abort();
-    if (clip) URL.revokeObjectURL(clip.url);
-    setClip(null);
-    setScan(null);
-    setJob(null);
-    setError(null);
-    setPlaying(false);
+    handover('leave', () => {
+      if (clip) URL.revokeObjectURL(clip.url);
+      setClip(null);
+      setScan(null);
+      setJob(null);
+      setError(null);
+      setPlaying(false);
+    });
   };
 
   useEffect(() => {
@@ -274,10 +285,12 @@ export function App() {
   if (!clip) return <Home mode={mode} onMode={setMode} picker={picker} error={error} drop={dropProps} />;
 
   const shape = edits.shapes.find((s) => s.id === selected);
+  /** The tiled screen stays down until Satr has looked, and goes up as far as it has got. */
+  const lift = scan ? 1 : job?.kind === 'scan' && !job.loading ? job.done * 0.92 : 0;
   return (
     <div className="editor" {...dropProps}>
       <header>
-        <button className="brand" onClick={leave} disabled={exporting} title="Back to the home page"><img src="/icon.svg" alt="" width="24" height="24" /><span>Satr</span></button>
+        <button className="brand" onClick={leave} disabled={exporting} title="Back to the home page"><Star /><span>Satr</span></button>
         <span className="file" title={clip.file.name}>{clip.file.name}</span>
         {result && <p className="ready" role="status">Ready. Watch it through before you publish.</p>}
         <div className="actions">
@@ -310,10 +323,13 @@ export function App() {
             <button className={`secondary check${view === 'mask' ? ' active' : ''}`} aria-pressed={view === 'mask'} disabled={!scan} onClick={() => setView(view === 'mask' ? 'result' : 'mask')} title="See exactly what is covered">Check mask</button>
           </div>
           <video ref={video} src={clip.url} playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+          <div className="room">
           <Stage
             key={clip.url} clip={clip} video={video} scan={scan} people={people} edits={edits} time={time} view={view} selected={selected} tool={tool}
             onTime={setTime} onSelect={select} onToggle={(id) => !exporting && toggle(id)} onDraw={addShape} onMove={moveShape} onError={setError}
           />
+          <Screen lift={lift} />
+          </div>
           <div className="transport">
             <span className="time">{clock(time, 2)} <small>of {clock(clip.duration, 2)}{scan && <span>, frame {frameAt(scan.times, time) + 1}</span>}</small></span>
             <div className="keys">
@@ -335,17 +351,19 @@ export function App() {
             {job.kind === 'scan' ? (
               <>
                 <h2>{job.loading ? 'Getting ready' : 'Finding people'}</h2>
-                <progress value={job.loading && !job.done ? undefined : job.done} />
-                <p>{job.loading ? 'Loading the detector. It is kept on this computer, so this only takes a while once.' : `${Math.round(job.done * 100)}% scanned. ${remaining(job)}`}</p>
+                {!job.loading && <strong className="percent">{Math.round(job.done * 100)}<small>%</small></strong>}
+                {job.loading && <progress value={job.done || undefined} />}
+                <p>{job.loading ? 'Loading the detector. It is kept on this computer, so this only takes a while once.' : remaining(job) || 'Looking at every frame.'}</p>
                 {!job.loading && !job.accelerated && <p className="note">This browser isn’t using your graphics card, so scanning is several times slower. {job.mode === 'fast' ? 'An up-to-date Chrome or Edge may fix that.' : 'Fast is the better choice here, or try Chrome or Edge.'}</p>}
                 {job.easing && <p className="note">This device is busy or getting warm, so the scan has slowed down to let it keep up.</p>}
-                <p className="note">The whole picture stays blurred until the scan is done.</p>
+                <p className="note">The screen goes up as Satr looks. The picture stays blurred until it is done.</p>
               </>
             ) : (
               <>
                 <h2>Making your video</h2>
+                <strong className="percent">{Math.round(job.done * 100)}<small>%</small></strong>
                 <progress value={job.done} />
-                <p>{Math.round(job.done * 100)}% done{job.fps ? `, ${Math.round(job.fps)} frames a second` : ''}. Keep this tab open.</p>
+                <p>{job.fps ? `${Math.round(job.fps)} frames a second. ` : ''}Keep this tab open.</p>
                 <button className="secondary" onClick={cancel}>Cancel</button>
               </>
             )}
@@ -363,7 +381,7 @@ export function App() {
             </select>
           </label>
         )}
-        <label>Zoom timeline<input type="range" min={0} max={1} step={0.01} value={Math.log(zoom) / Math.log(60)} onChange={(e) => setZoom(60 ** +e.target.value)} /></label>
+        <label>Zoom timeline<Slider min={0} max={1} step={0.01} value={Math.log(zoom) / Math.log(60)} onValue={(v) => setZoom(60 ** v)} /></label>
       </div>
       <Timeline
         duration={clip.duration} time={time} scan={scan} people={people} edits={edits} selected={selected} zoom={zoom} locked={exporting}

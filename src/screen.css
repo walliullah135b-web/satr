@@ -1,0 +1,23 @@
+/* The tiled screen that covers things: on the home page, over a video being scanned, and along the timeline. */
+:root {
+  --tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46' viewBox='-23 -23 46 46'%3E%3Cpath fill='%238fb1fa' d='M23.0 0.0 16.3 6.7 16.3 16.3 6.7 16.3 0.0 23.0 -6.7 16.3 -16.3 16.3 -16.3 6.7 -23.0 0.0 -16.3 -6.7 -16.3 -16.3 -6.7 -16.3 -0.0 -23.0 6.7 -16.3 16.3 -16.3 16.3 -6.7z'/%3E%3Cpath fill='%23fff' d='M16.1 0.0 11.4 4.7 11.4 11.4 4.7 11.4 0.0 16.1 -4.7 11.4 -11.4 11.4 -11.4 4.7 -16.1 0.0 -11.4 -4.7 -11.4 -11.4 -4.7 -11.4 -0.0 -16.1 4.7 -11.4 11.4 -11.4 11.4 -4.7z'/%3E%3Cpath fill='%231a3cc2' d='M6.9 0.0 4.9 2.0 4.9 4.9 2.0 4.9 0.0 6.9 -2.0 4.9 -4.9 4.9 -4.9 2.0 -6.9 0.0 -4.9 -2.0 -4.9 -4.9 -2.0 -4.9 -0.0 -6.9 2.0 -4.9 4.9 -4.9 4.9 -2.0z'/%3E%3C/svg%3E");
+  --tile-small: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='-9 -9 18 18'%3E%3Cpath d='M0-8 2.3-5.6H5.6V-2.3L8 0 5.6 2.3V5.6H2.3L0 8-2.3 5.6H-5.6V2.3L-8 0-5.6-2.3V-5.6H-2.3Z' fill='%23fff'/%3E%3C/svg%3E");
+  /* The same with paler stars, for letters on white: white ones would eat the edges. */
+  --tile-ink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='-9 -9 18 18'%3E%3Cpath d='M0-8 2.3-5.6H5.6V-2.3L8 0 5.6 2.3V5.6H2.3L0 8-2.3 5.6H-5.6V2.3L-8 0-5.6-2.3V-5.6H-2.3Z' fill='%238fb1fa'/%3E%3C/svg%3E");
+  --glide: cubic-bezier(.16, 1, .3, 1);
+}
+/* Hangs from the top of whatever holds it. --lift is how far it has gone up, 0 to 1. */
+.tiles {
+  position: absolute; inset: 0 0 auto; height: calc(100% + 62px); pointer-events: none;
+  background: #fff var(--tile) 50% 0 / 46px 46px;
+  mask: linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 61px) no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='74' height='62'%3E%3Cpath d='M0-1V0C0 34 27 45 37 62 47 45 74 34 74 0V-1Z'/%3E%3C/svg%3E") 50% 100% / 74px 62px repeat-x;
+  translate: 0 calc(var(--lift, 0) * -100%);
+}
+
+/* Choosing a video brings the editor down over the home page like the screen. Leaving lifts it again. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+[data-way=open]::view-transition-new(root) { animation: fall .75s cubic-bezier(.65, 0, .2, 1) both; }
+[data-way=leave]::view-transition-old(root) { z-index: 1; animation: fall .6s cubic-bezier(.65, 0, .2, 1) reverse both; }
+@keyframes fall { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+
+[data-motion=off] *, [data-motion=off] *::before, [data-motion=off] *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
