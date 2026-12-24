@@ -73,4 +73,6 @@ These are not stored in this repository. `npm install` fetches them, unmodified,
 | [React](https://github.com/facebook/react), React DOM, Scheduler | 19.3.1, 19.3.1, 0.28.0 | Meta Platforms, Inc. and affiliates | MIT: [licence](React-LICENSE.txt) |
 | [Mediabunny](https://github.com/Vanilagy/mediabunny) | 1.66.7 | Vanilagy and contributors | MPL 2.0: [licence](Mediabunny-LICENSE.txt). Its source code is at the link on the left |
 | [Vercel Blob](https://github.com/vercel/storage), on the server only | 2.9.0 | Vercel, Inc. | Apache License 2.0: [licence](Apache-2.0.txt) |
+| [GSAP](https://github.com/greensock/GSAP), on the home page only | 3.15.1 | GreenSock, Inc. | GreenSock's [standard no-charge licence](https://gsap.com/standard-license). Free to use on websites, commercial ones included. It is not an open source licence |
+| [Kufam](https://github.com/originaltype/kufam), on the home page only | 5.3.1 (Fontsource) | The Kufam Project Authors | SIL Open Font License 1.1: [licence](Kufam-LICENSE.txt) |
 | [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) | 5.3.1 (Fontsource) | The Schibsted-Grotesk Project Authors | SIL Open Font License 1.1: [licence](Schibsted-Grotesk-LICENSE.txt) |

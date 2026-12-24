@@ -10,9 +10,11 @@
     "admin:password": "node tools/admin-password.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/kufam": "^5.3.1",
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@vercel/blob": "^2.9.0",
     "@vladmandic/human": "^3.3.6",
+    "gsap": "^3.15.1",
     "mediabunny": "^1.66.7",
     "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",

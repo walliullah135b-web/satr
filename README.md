@@ -117,6 +117,6 @@ The two `person-*.onnx` files are about 62 MB each, and `fast-240-q8.onnx`, for 
 
 ## Credits
 
-Outlines: [RF-DETR](https://github.com/roboflow/rf-detr) by Roboflow (Apache-2.0), modified, run with [ONNX Runtime Web](https://onnxruntime.ai) (MIT). Faces: [Human](https://github.com/vladmandic/human) (MIT), with models from Google MediaPipe and HSE University (Apache-2.0). Video: [Mediabunny](https://mediabunny.dev) (MPL-2.0). Type: Schibsted Grotesk (OFL).
+Outlines: [RF-DETR](https://github.com/roboflow/rf-detr) by Roboflow (Apache-2.0), modified, run with [ONNX Runtime Web](https://onnxruntime.ai) (MIT). Faces: [Human](https://github.com/vladmandic/human) (MIT), with models from Google MediaPipe and HSE University (Apache-2.0). Video: [Mediabunny](https://mediabunny.dev) (MPL-2.0). Type: Schibsted Grotesk and Kufam (OFL). Home page movement: [GSAP](https://gsap.com) (GreenSock's no-charge licence).
 
 Sources, changes and full licence texts are in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES/README.md). Include that folder if you host a build.
